@@ -104,14 +104,19 @@ C:\Users\14500\AppData\Roaming\com.tauritavern.client\data\extensions\third-part
 - 语法检查：`node --check index.js`
 - 修改后通常刷新酒馆页面即可重新加载扩展（若浏览器缓存顽固，请强刷 Ctrl+F5）。
 
-## 推送 GitHub
+## GitHub
 
-本目录已初始化本地 Git 仓库（`main` 分支，含首个提交），尚未连接远程仓库。在 GitHub 上新建空仓库 `PlotWhisper` 后：
+已连接远程仓库：
+
+```
+https://github.com/y145-cloud/PlotWhisper
+```
+
+本地 `main` 分支已推送。后续修改后更新：
 
 ```powershell
 cd D:\工作\PlotWhisper
-git remote add origin https://github.com/<你的账号>/PlotWhisper.git
-git push -u origin main
+git add .
+git commit -m "描述本次修改"
+git push
 ```
-
-如果远程仓库已经存在且不是空仓库，先 `git pull --rebase origin main` 再推送；如果账号没登录，先执行 `gh auth login` 或配置好 Git 凭据。
