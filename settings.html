@@ -47,7 +47,6 @@
                     <label for="pq-mode">模式</label>
                     <select id="pq-mode" class="text_pole">
                         <option value="director">导演模式（先调用判断模型，再注入选中的暗线）</option>
-                        <option value="inline">内嵌模式（不额外调用模型，把思维链和全部暗线一起注入）</option>
                         <option value="off">关闭注入（保留记录）</option>
                     </select>
                 </div>
@@ -71,13 +70,6 @@
                     <div class="pq-field">
                         <label for="pq-timeout">判断超时（秒）</label>
                         <input type="number" id="pq-timeout" class="text_pole" min="5" max="180">
-                    </div>
-                    <div class="pq-field">
-                        <label for="pq-fallback">判断失败时</label>
-                        <select id="pq-fallback" class="text_pole">
-                            <option value="inline">回退为内嵌提示（注入全部已启用暗线）</option>
-                            <option value="skip">跳过本轮注入</option>
-                        </select>
                     </div>
                 </div>
                 <details class="pq-details">
@@ -127,9 +119,8 @@
                     <ol class="pq-help-list">
                         <li>在“本聊天的暗线”里添加信息；每条可单独设置冷却轮数。</li>
                         <li>导演模式：每次生成前，会先用当前 API 和“判断思维链”调用一次判断模型；只把被选中的暗线注入本轮提示，并让它们进入冷却。没有合适的就完全不注入。</li>
-                        <li>内嵌模式：不额外调用模型，把思维链与全部暗线一起注入，由正文模型自行取舍（不执行冷却）。</li>
                         <li>悬浮按钮：可拖动；拖到屏幕边缘会吸附并收成细条，鼠标移上去或点击可展开。点击按钮打开快捷面板。</li>
-                        <li>遇到判断失败 / 超时 / 返回不是合法 JSON，会按“判断失败时”的设置处理。</li>
+                        <li>遇到判断失败 / 超时 / 返回不是合法 JSON 时，本轮不注入任何暗线，错误会显示在“最近一次判断”里。</li>
                     </ol>
                 </details>
             </div>
