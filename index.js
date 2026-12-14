@@ -4,6 +4,7 @@
  * 为剧情自动化“注入信息，但不必每轮重复”：
  *   - 每个聊天单独维护暗线条目、冷却记录和最近判断。
  *   - 导演模式：每次生成前，先用当前 API 调一次“判断模型”，只把本轮选中的暗线注入提示。
+ *   - 内嵌模式：不额外调用模型，把思维链和全部暗线一起注入。
  *   - 悬浮按钮：可拖动，拖到边缘会吸附并收起为细条，点击打开快捷面板。
  *
  * 兼容 SillyTavern 与 TauriTavern。所有 DOM / CSS 均带独立命名空间。
@@ -41,6 +42,7 @@ const HUD_GAP = 10;
 
 const MODE_LABEL = {
     director: '导演模式',
+    inline: '内嵌模式',
     off: '关闭注入',
 };
 
@@ -93,6 +95,7 @@ const DEFAULT_SETTINGS = {
     judgeHistory: 8,
     judgeMaxTokens: 500,
     judgeTimeout: 30,
+    fallback: 'inline',
     chain: DEFAULT_CHAIN,
 };
 
@@ -241,7 +244,7 @@ function normalizeSettings(raw) {
         && Number.isFinite(Number(src.hudPos.top))
         ? { left: Number(src.hudPos.left), top: Number(src.hudPos.top) }
         : null;
-    out.mode = ['director', 'off'].includes(src.mode) ? src.mode : d.mode;
+    out.mode = ['director', 'inline', 'off'].includes(src.mode) ? src.mode : d.mode;
     out.position = ['in_chat', 'in_prompt'].includes(src.position) ? src.position : d.position;
     out.depth = toInt(src.depth, d.depth, 0, 100);
     out.role = ['system', 'user', 'assistant'].includes(src.role) ? src.role : d.role;
@@ -250,6 +253,7 @@ function normalizeSettings(raw) {
     out.judgeHistory = toInt(src.judgeHistory, d.judgeHistory, 2, 30);
     out.judgeMaxTokens = toInt(src.judgeMaxTokens, d.judgeMaxTokens, 120, 4000);
     out.judgeTimeout = toInt(src.judgeTimeout, d.judgeTimeout, 5, 180);
+    out.fallback = ['inline', 'skip'].includes(src.fallback) ? src.fallback : d.fallback;
     out.chain = typeof src.chain === 'string' && src.chain.trim() ? src.chain : d.chain;
     return out;
 }
@@ -446,6 +450,32 @@ function entryTitle(entry) {
     if (t) return t;
     const c = oneLine(entry.content);
     return c ? clipText(c, 18) : '（无标题）';
+}
+
+function inlinePrompt(candidates) {
+    const s = settings();
+    const chain = fillChain(s.chain, s.maxUse, s.cooldown);
+    const lines = [];
+    lines.push('【暗线提词 · 内嵌指令】');
+    lines.push('下面是与本段剧情有关的“暗线信息”和配套思维链。这段指令由扩展自动生成，不是用户台词，也不是角色设定。');
+    lines.push('');
+    lines.push('【思维链】');
+    lines.push(chain);
+    lines.push('（内嵌模式：按上面的步骤在心里判断即可，不要输出 JSON 或分析。）');
+    lines.push('');
+    lines.push('【可用的暗线条目】');
+    for (const e of candidates) {
+        lines.push(`- 标题：${entryTitle(e)}`);
+        lines.push(`  信息：${e.content.trim()}`);
+    }
+    lines.push('');
+    lines.push('【落笔要求】');
+    lines.push('- 先按上面的思维链在心里判断：这一轮有没有自然、克制的切入点。');
+    lines.push('- 需要时才顺势带出对应信息；不需要时完全不提。');
+    lines.push('- 即使涉及，也不要点题、不要反复强调、不要一次说尽，不要复述这条指令。');
+    lines.push('- 最终只输出正式回复，不要把 analysis、JSON 或判断过程写进正文。');
+    lines.push('- 不要把“暗线”“系统提示”“内嵌指令”等元信息写进正文。');
+    return lines.join('\n');
 }
 
 function directorPrompt(chosen) {
@@ -833,6 +863,7 @@ function outcomeToRecord(out) {
         decisions: Array.isArray(out.decisions) ? out.decisions : [],
         note: out.note || '',
         error: out.error || '',
+        fallback: out.fallback || '',
         preview: false,
     };
 }
@@ -860,11 +891,36 @@ function applyInjection(text) {
 }
 
 /**
- * 在没有判断进行时清空上一轮的注入；本轮是否注入由导演判断重新决定。
+ * 在没有判断进行时，把提示同步到当前模式：
+ * 内嵌模式构造内嵌提示；导演模式/关闭/停用时清空。
  */
 function refreshIdlePrompt() {
-    applyInjection('');
-    activeInjection = null;
+    if (!hasChat()) {
+        applyInjection('');
+        activeInjection = null;
+        return;
+    }
+    const s = settings();
+    if (!s.enabled || s.mode !== 'inline') {
+        applyInjection('');
+        activeInjection = null;
+        return;
+    }
+    const st = ensureState();
+    if (!st) {
+        applyInjection('');
+        activeInjection = null;
+        return;
+    }
+    const turn = currentTurn();
+    const candidates = getCandidates(st, turn, s.cooldown, false);
+    if (!candidates.length) {
+        applyInjection('');
+        activeInjection = { turn, count: 0, mode: 'inline' };
+        return;
+    }
+    applyInjection(inlinePrompt(candidates));
+    activeInjection = { turn, count: candidates.length, mode: 'inline' };
 }
 
 function isJudgeBusy() {
@@ -900,6 +956,19 @@ async function onBeforeGeneration(type, options = {}, dryRun = false) {
     if (!st) return;
     const turn = currentTurn();
 
+    if (s.mode === 'inline') {
+        const candidates = getCandidates(st, turn, s.cooldown, false);
+        if (!candidates.length) {
+            applyInjection('');
+            activeInjection = { turn, count: 0, mode: 'inline' };
+        } else {
+            applyInjection(inlinePrompt(candidates));
+            activeInjection = { turn, count: candidates.length, mode: 'inline' };
+        }
+        renderAll();
+        return;
+    }
+
     /* ---------- 导演模式：先判断，再注入 ---------- */
     decisionToken++;
     const token = decisionToken;
@@ -917,6 +986,7 @@ async function onBeforeGeneration(type, options = {}, dryRun = false) {
             decisions: [],
             note: '',
             error: '',
+            fallback: '',
             preview: false,
         };
         saveState();
@@ -972,8 +1042,21 @@ async function onBeforeGeneration(type, options = {}, dryRun = false) {
         st.lastDecision = record;
         saveState();
     } else {
-        applyInjection('');
-        activeInjection = null;
+        if (live.fallback === 'inline') {
+            const fallbackCandidates = getCandidates(st, turn, live.cooldown, false);
+            if (fallbackCandidates.length) {
+                applyInjection(inlinePrompt(fallbackCandidates));
+                activeInjection = { turn, count: fallbackCandidates.length, mode: 'inline' };
+            } else {
+                applyInjection('');
+                activeInjection = null;
+            }
+            record.fallback = 'inline';
+        } else {
+            applyInjection('');
+            activeInjection = null;
+            record.fallback = 'skip';
+        }
         st.lastDecision = record;
         saveState();
         if (record.error) toast(`暗线判断失败：${record.error}`, 'warning');
@@ -1057,6 +1140,7 @@ async function runPreview() {
             decisions: [],
             note: '',
             error: '',
+            fallback: '',
             preview: true,
         };
         renderAll();
@@ -1099,6 +1183,7 @@ function renderAll() {
 function entryStatusText(entry, st, s) {
     if (!entry.enabled) return '已停用';
     if (!entry.content.trim()) return '内容为空';
+    if (s.mode === 'inline') return '已启用（内嵌模式不执行冷却）';
 
     const turn = currentTurn();
     const remaining = entryCooldownRemaining(entry, st, s.cooldown, turn);
@@ -1129,7 +1214,8 @@ function renderSettingsStatus() {
         const enabled = enabledEntries(st).length;
         parts.push(`暗线 ${enabled}/${st.entries.length} 条启用`);
         if (s.enabled) {
-            parts.push(`当前候选 ${getCandidates(st, currentTurn(), s.cooldown, true).length} 条`);
+            const countMode = s.mode === 'inline' ? enabled : getCandidates(st, currentTurn(), s.cooldown, true).length;
+            parts.push(s.mode === 'inline' ? `可注入 ${countMode} 条` : `当前候选 ${countMode} 条`);
         }
         if (activeInjection && activeInjection.turn === currentTurn()) {
             parts.push(`当前提示：${activeInjection.count} 条`);
@@ -1160,7 +1246,7 @@ function renderEntries() {
     root.innerHTML = st.entries.map((entry) => {
         const title = entryTitle(entry);
         const status = entryStatusText(entry, st, s);
-        const cooling = entry.enabled
+        const cooling = entry.enabled && s.mode !== 'inline'
             && entryCooldownRemaining(entry, st, s.cooldown, currentTurn()) > 0;
         return `<div class="pq-entry${entry.enabled ? '' : ' pq-entry-off'}">
             <label class="pq-entry-check" title="启用 / 停用">
@@ -1185,12 +1271,14 @@ function renderDecisionHTML(dec) {
     if (!dec || typeof dec !== 'object') return '';
 
     const status = dec.status || 'failed';
-    const source = dec.preview ? '预览' : '导演';
+    const source = dec.preview ? '预览' : (dec.mode === 'inline' ? '内嵌' : '导演');
     let html = '<div class="pq-decision-head">';
     html += `<span class="pq-decision-tag">${esc(DECISION_STATUS[status] || status)}</span>`;
     html += `<span>${esc(source)}</span>`;
     html += `<span>第 ${esc(dec.turn ?? '?')} 轮</span>`;
-    if (status === 'failed') html += '<span>本轮未注入</span>';
+    if (dec.fallback) {
+        html += `<span>${dec.fallback === 'inline' ? '已回退为内嵌注入' : '已跳过本轮注入'}</span>`;
+    }
     if (dec.preview) html += '<span>不消耗冷却</span>';
     html += '</div>';
 
@@ -1293,6 +1381,7 @@ function syncSettingsControls() {
     setVal('pq-judge-history', s.judgeHistory);
     setVal('pq-judge-tokens', s.judgeMaxTokens);
     setVal('pq-timeout', s.judgeTimeout);
+    setVal('pq-fallback', s.fallback);
     setVal('pq-position', s.position);
     setVal('pq-depth', s.depth);
     setVal('pq-role', s.role);
@@ -1454,6 +1543,7 @@ function bindSettings() {
     bindCheckbox('pq-hud-snap', 'hudSnap');
 
     bindSelect('pq-mode', 'mode');
+    bindSelect('pq-fallback', 'fallback');
     bindSelect('pq-position', 'position');
     bindSelect('pq-role', 'role');
 
@@ -2075,8 +2165,11 @@ function renderPanel() {
         html += `<span class="pq-chip">${s.enabled ? '已启用' : '已关闭'}</span>`;
         if (busy) html += '<span class="pq-chip pq-chip-busy">判断中…</span>';
         if (st) {
-            const count = s.enabled ? getCandidates(st, currentTurn(), s.cooldown, true).length : 0;
-            html += `<span class="pq-chip">本轮候选 ${count}/${st.entries.length}</span>`;
+            const enabled = enabledEntries(st).length;
+            const count = s.mode === 'inline'
+                ? enabled
+                : (s.enabled ? getCandidates(st, currentTurn(), s.cooldown, true).length : 0);
+            html += `<span class="pq-chip">${s.mode === 'inline' ? '已启用' : '本轮候选'} ${count}/${st.entries.length}</span>`;
         }
         statusEl.innerHTML = html;
     }
@@ -2088,6 +2181,8 @@ function renderPanel() {
             note = '总开关已关闭，不会修改提示；暗线与记录仍会保留。';
         } else if (s.mode === 'director') {
             note = '导演模式：每次生成前先用判断思维链挑选条目，只注入选中的；冷却中的条目暂不参与。';
+        } else if (s.mode === 'inline') {
+            note = '内嵌模式：不额外调用模型，把思维链与全部已启用暗线一起注入，不执行冷却。';
         } else {
             note = '已关闭注入：不会修改提示，但暗线与记录会保留。';
         }
