@@ -106,14 +106,10 @@ C:\Users\14500\AppData\Roaming\com.tauritavern.client\data\extensions\third-part
 
 ## 推送 GitHub
 
-本目录尚未连接远程仓库。初始化并推送：
+本目录已初始化本地 Git 仓库（`main` 分支，含首个提交），尚未连接远程仓库。在 GitHub 上新建空仓库 `PlotWhisper` 后：
 
 ```powershell
 cd D:\工作\PlotWhisper
-git init
-git add .
-git commit -m "feat: PlotWhisper extension for SillyTavern/TauriTavern"
-git branch -M main
 git remote add origin https://github.com/<你的账号>/PlotWhisper.git
 git push -u origin main
 ```
