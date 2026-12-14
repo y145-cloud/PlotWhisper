@@ -1,0 +1,138 @@
+<div class="plot-whisper-settings">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <b>暗线提词 Plot Whisper</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+            <div class="pq-settings-body">
+                <p class="pq-help">给剧情埋“暗线”：自动注入到提示里，但由配套思维链判断每一轮要不要让它出现，避免 AI 每轮反复强调。设置按全局保存；暗线内容、冷却与判断记录按聊天保存。</p>
+                <div id="pq-status-line" class="pq-status-line">尚未打开聊天</div>
+                <div class="pq-switch-row">
+                    <label class="checkbox_label" for="pq-enabled"><input type="checkbox" id="pq-enabled"><span>启用暗线提词</span></label>
+                    <label class="checkbox_label" for="pq-hud"><input type="checkbox" id="pq-hud"><span>显示悬浮按钮</span></label>
+                    <label class="checkbox_label" for="pq-hud-snap"><input type="checkbox" id="pq-hud-snap"><span>贴边自动收起</span></label>
+                </div>
+
+                <hr>
+
+                <div class="pq-section-title">本聊天的暗线（按聊天保存）</div>
+                <div id="pq-entry-list" class="pq-entry-list"></div>
+                <div class="pq-entry-form">
+                    <div class="pq-section-title" id="pq-entry-form-title">添加暗线</div>
+                    <div class="pq-field">
+                        <label for="pq-entry-title">标题（可选）</label>
+                        <input type="text" id="pq-entry-title" class="text_pole" maxlength="80" placeholder="如：地下室的那把钥匙">
+                    </div>
+                    <div class="pq-field">
+                        <label for="pq-entry-content">内容</label>
+                        <textarea id="pq-entry-content" class="text_pole" rows="4" placeholder="想注入给 AI 的信息，越简洁越好"></textarea>
+                    </div>
+                    <div class="pq-field pq-field-inline">
+                        <label for="pq-entry-cooldown">冷却轮数</label>
+                        <input type="number" id="pq-entry-cooldown" class="text_pole" min="0" max="99" placeholder="留空=跟随全局">
+                        <span class="pq-hint">0=不冷却；留空=跟随全局（当前 <span id="pq-global-cooldown-hint">2</span> 轮）</span>
+                    </div>
+                    <div class="pq-actions">
+                        <button type="button" id="pq-entry-save" class="menu_button">添加</button>
+                        <button type="button" id="pq-entry-cancel" class="menu_button" hidden>取消编辑</button>
+                        <span class="pq-hint">Ctrl / Cmd + Enter 也可保存</span>
+                    </div>
+                </div>
+
+                <hr>
+
+                <div class="pq-section-title">判断与注入</div>
+                <div class="pq-field">
+                    <label for="pq-mode">模式</label>
+                    <select id="pq-mode" class="text_pole">
+                        <option value="director">导演模式（先调用判断模型，再注入选中的暗线）</option>
+                        <option value="inline">内嵌模式（不额外调用模型，把思维链和全部暗线一起注入）</option>
+                        <option value="off">关闭注入（保留记录）</option>
+                    </select>
+                </div>
+                <div class="pq-grid">
+                    <div class="pq-field">
+                        <label for="pq-max-use">每轮最多使用</label>
+                        <input type="number" id="pq-max-use" class="text_pole" min="1" max="20">
+                    </div>
+                    <div class="pq-field">
+                        <label for="pq-cooldown">默认冷却轮数</label>
+                        <input type="number" id="pq-cooldown" class="text_pole" min="0" max="99">
+                    </div>
+                    <div class="pq-field">
+                        <label for="pq-judge-history">判断时读取最近消息数</label>
+                        <input type="number" id="pq-judge-history" class="text_pole" min="2" max="30">
+                    </div>
+                    <div class="pq-field">
+                        <label for="pq-judge-tokens">判断输出 token 上限</label>
+                        <input type="number" id="pq-judge-tokens" class="text_pole" min="120" max="4000">
+                    </div>
+                    <div class="pq-field">
+                        <label for="pq-timeout">判断超时（秒）</label>
+                        <input type="number" id="pq-timeout" class="text_pole" min="5" max="180">
+                    </div>
+                    <div class="pq-field">
+                        <label for="pq-fallback">判断失败时</label>
+                        <select id="pq-fallback" class="text_pole">
+                            <option value="inline">回退为内嵌提示（注入全部已启用暗线）</option>
+                            <option value="skip">跳过本轮注入</option>
+                        </select>
+                    </div>
+                </div>
+                <details class="pq-details">
+                    <summary>注入位置与角色（一般不用改）</summary>
+                    <div class="pq-grid">
+                        <div class="pq-field">
+                            <label for="pq-position">位置</label>
+                            <select id="pq-position" class="text_pole">
+                                <option value="in_chat">聊天内（IN_CHAT）</option>
+                                <option value="in_prompt">主提示词内（IN_PROMPT）</option>
+                            </select>
+                        </div>
+                        <div class="pq-field">
+                            <label for="pq-depth">深度 depth</label>
+                            <input type="number" id="pq-depth" class="text_pole" min="0" max="100">
+                        </div>
+                        <div class="pq-field">
+                            <label for="pq-role">角色</label>
+                            <select id="pq-role" class="text_pole">
+                                <option value="system">System</option>
+                                <option value="user">User</option>
+                                <option value="assistant">Assistant</option>
+                            </select>
+                        </div>
+                    </div>
+                </details>
+
+                <div class="pq-section-title">判断思维链（可编辑）</div>
+                <textarea id="pq-chain" class="text_pole pq-chain" rows="10" spellcheck="false"></textarea>
+                <div class="pq-actions">
+                    <button type="button" id="pq-chain-reset" class="menu_button">恢复默认思维链</button>
+                    <span class="pq-hint">支持占位符 <code>&#123;&#123;maxUse&#125;&#125;</code>、<code>&#123;&#123;cooldown&#125;&#125;</code></span>
+                </div>
+                <div class="pq-actions">
+                    <button type="button" id="pq-preview-btn" class="menu_button">判断预览（不消耗冷却 / 不写入状态）</button>
+                </div>
+                <div id="pq-preview-result" class="pq-decision pq-muted">还没有预览。</div>
+                <div class="pq-section-title">最近一次判断</div>
+                <div id="pq-last-decision" class="pq-decision pq-muted">还没有判断记录。</div>
+                <div class="pq-actions">
+                    <button type="button" id="pq-clear-cooldown" class="menu_button">清空本聊天的冷却记录</button>
+                    <button type="button" id="pq-open-hud-panel" class="menu_button">打开悬浮面板</button>
+                </div>
+
+                <details class="pq-details">
+                    <summary>使用说明</summary>
+                    <ol class="pq-help-list">
+                        <li>在“本聊天的暗线”里添加信息；每条可单独设置冷却轮数。</li>
+                        <li>导演模式：每次生成前，会先用当前 API 和“判断思维链”调用一次判断模型；只把被选中的暗线注入本轮提示，并让它们进入冷却。没有合适的就完全不注入。</li>
+                        <li>内嵌模式：不额外调用模型，把思维链与全部暗线一起注入，由正文模型自行取舍（不执行冷却）。</li>
+                        <li>悬浮按钮：可拖动；拖到屏幕边缘会吸附并收成细条，鼠标移上去或点击可展开。点击按钮打开快捷面板。</li>
+                        <li>遇到判断失败 / 超时 / 返回不是合法 JSON，会按“判断失败时”的设置处理。</li>
+                    </ol>
+                </details>
+            </div>
+        </div>
+    </div>
+</div>

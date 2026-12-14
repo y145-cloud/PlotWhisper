@@ -1,0 +1,11 @@
+{
+    "display_name": "暗线提词 Plot Whisper",
+    "loading_order": 101,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "y145-cloud",
+    "version": "0.1.0",
+    "description": "Inject plot cues without repeating them every turn: a companion chain-of-thought decides which cues, if any, should surface in the next reply, with per-chat cooldowns and a draggable edge-docking floating button. Works in SillyTavern and TauriTavern."
+}
